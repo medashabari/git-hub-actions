@@ -17,6 +17,7 @@ on:
         type: boolean
         default: false
 concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
     
 
@@ -37,6 +38,8 @@ jobs:
         id: meta
         run: |
           echo "release_tag=v1.0.0" >> $GITHUB_OUTPUT
+    outputs:
+      release_tag: ${{ steps.meta.outputs.release_tag }}
       
   test-matrix:
     if: ${{ inputs.skip_tests != true && inputs.skip_tests != 'true' }} 
@@ -47,7 +50,7 @@ jobs:
         python-version: ['3.11','3.13']
         exclude:
           - os: windows-latest
-            python-version: 3.11
+            python-version: '3.11'
       fail-fast: false
     runs-on: ${{ matrix.os }}
     steps:
