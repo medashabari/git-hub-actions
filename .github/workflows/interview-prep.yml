@@ -4,7 +4,7 @@ on:
     branches: [main,develop]
   workflow_dispatch:
     inputs:
-      environmet:
+      environment:
         description: Deployment environment
         type: choice
         default: dev
@@ -16,6 +16,8 @@ on:
         description: Skip testing
         type: boolean
         default: false
+concurrency:
+  cancel-in-progress: true
     
 
 jobs:
@@ -29,6 +31,57 @@ jobs:
           echo Github ref is ${{ github.ref }}
           echo Commit id is ${{ github.sha }}
           echo username is ${{ github.actor }}
-          echo Environment ${{ inputs.environmet }}
-          echo secret is ${{ secrets.DEPLOY_TOKEN }}
+          echo Environment ${{ inputs.environment }}
+          echo secret is ${{ env.APP_SECRET }}
+      - name: meta
+        id: meta
+        run: |
+          echo "release_tag=v1.0.0" >> $GITHUB_OUTPUT
+      
+  test-matrix:
+    if: ${{ inputs.skip_tests != true && inputs.skip_tests != 'true' }} 
+    needs: build-and-inspect
+    strategy:
+      matrix:
+        os: ["ubuntu-latest", "windows-latest"]
+        python-version: ['3.11','3.13']
+        exclude:
+          - os: windows-latest
+            python-version: 3.11
+      fail-fast: false
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: logger 
+        run: |
+          echo ${{ matrix.os }} - ${{ matrix.python-version }}
+      - name: flaky-linter
+        continue-on-error: true
+        run: exit 1
+  
+  deploy:
+    needs: [build-and-inspect, test-matrix]
+    runs-on: ubuntu-22.04
+    if: >-
+      !cancelled() &&
+      needs.build-and-inspect.result == 'success' &&
+      (needs.test-matrix.result == 'success' || needs.test-matrix.result == 'skipped') &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.environment == 'prod') ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      )
+    steps:
+      - name: Deploy to production
+        run: echo "Deploying to production..."
+      - name: build output
+        run: |
+          echo ${{ needs.build-and-inspect.outputs.release_tag }}
+  
+  notify-failure:
+    runs-on: ubuntu-22.04
+    needs: [build-and-inspect,test-matrix,deploy]
+    if: failure()
+    steps:
+      - name: notify
+        run: echo "Pipeline failed! Alerting team..."
+      
   
